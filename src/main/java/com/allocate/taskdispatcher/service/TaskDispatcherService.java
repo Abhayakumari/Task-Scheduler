@@ -24,6 +24,8 @@ public class TaskDispatcherService {
     private final EngineerService engineerService;
     private final JobRepository jobRepository;
     private final JobMongoRepository jobMongoRepository;     // MongoDB
+    private final JobMetadataService jobMetadataService;
+
 
     private static final String ASSIGNMENT_TOPIC = "assignment-request-topic";
     @Transactional
@@ -41,13 +43,29 @@ public class TaskDispatcherService {
                 log.info("Dispatching job {} to engineer {}", job.getJobId(), engineer.getId());
 
                 kafkaTemplate.send(ASSIGNMENT_TOPIC, job.getJobId(), job);
+                
+                jobRepository.save(job); // persist the updated status
+                jobMongoRepository.save(job);
+                
+             //  Save job metadata
+                jobMetadataService.logStatus(
+                    job.getJobId(),
+                    JobStatus.PENDING_ALLOCATION,
+                    "Dispatched to engineer " + engineer.getId(),
+                    "TaskDispatcherService"
+                );
             } else {
                 log.warn("No suitable engineer found for job {}", job.getJobId());
-                // Optionally schedule retry or DLQ
+                               
+                // Optionally save a metadata entry for failure to dispatch
+                jobMetadataService.logStatus(
+                    job.getJobId(),
+                    JobStatus.UNALLOCATED,
+                    "No suitable engineer found during dispatch",
+                    "TaskDispatcherService"
+                );
+                // Job state is still UNALLOCATED, but you can handle retry/DLQ separately
             }
-
-            jobRepository.save(job); // persist the updated status
-            jobMongoRepository.save(job); 
         }
     }
     
