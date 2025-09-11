@@ -1,5 +1,6 @@
 package com.allocate.taskdispatcher.listener;
 
+import com.allocate.taskdispatcher.metrics.JobMetricsService;
 import com.allocate.taskdispatcher.model.Job;
 import com.allocate.taskdispatcher.model.JobStatus;
 import com.allocate.taskdispatcher.repository.jpa.JobRepository;
@@ -25,6 +26,7 @@ public class AssignmentResponseListener {
     private final JobMongoRepository jobMongoRepository;
     private final JobMetadataService jobMetadataService;
     private final RetryManager retryManager;
+    private final JobMetricsService jobMetricsService;
 
     @Transactional
     @KafkaListener(topics = "assignment-response-topic")
@@ -44,7 +46,6 @@ public class AssignmentResponseListener {
             //  Assignment outcome handling
             if (Boolean.TRUE.equals(job.getAssignmentSuccess())) {
                 job.setStatus(JobStatus.ALLOCATED);
-
                 jobMetadataService.logStatus(
                     job.getJobId(),
                     JobStatus.ALLOCATED,
@@ -63,12 +64,15 @@ public class AssignmentResponseListener {
 
             try {
                 jobMongoRepository.save(job);
+                jobMetricsService.incrementJobSuccess();
             } catch (Exception e) {
+            	jobMetricsService.incrementJobFailure();
                 log.error("Failed to save job {} to MongoDB", job.getJobId(), e);
             }
 
         } catch (Exception e) {
             log.error("Failed to handle assignment response for job {}", job.getJobId(), e);
+            jobMetricsService.incrementJobFailure();
             throw e; // Allow Kafka  to retry testing
         }
     }
